@@ -79,6 +79,11 @@ export async function publish(sourceDirectory: string, output: string) {
     (isPost ? posts : pages).push(doc);
   }
   posts.sort((a, b) => Date.parse(b.date!) - Date.parse(a.date!));
+  for (const [type, documents] of [["post", posts], ["page", pages]] as const) {
+    for (const doc of documents) {
+      console.log(`DEBUG ${JSON.stringify({ type, title: doc.title, url: doc.url, source: doc.source })}`);
+    }
+  }
   const routes = new Set<string>();
   for (const doc of [...posts, ...pages]) {
     if (routes.has(doc.url)) throw new Error(`Duplicate route: ${doc.url}`);

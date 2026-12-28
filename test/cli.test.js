@@ -32,6 +32,13 @@ test("the executable shows usage and publishes a source directory", async t => {
   const result = await exec(cli, [source], { cwd: temp });
   assert.match(result.stdout, /Built 1 posts and 5 pages/);
   const manifest = JSON.parse(await readFile(path.join(temp, "dist/manifest.json"), "utf8"));
+  const listing = result.stdout.split("\n")
+    .filter(line => line.startsWith("DEBUG "))
+    .map(line => JSON.parse(line.slice("DEBUG ".length)));
+  assert.deepEqual(listing, [
+    ...manifest.posts.map(({ title, url, source }) => ({ type: "post", title, url, source })),
+    ...manifest.pages.map(({ title, url, source }) => ({ type: "page", title, url, source }))
+  ]);
   assert.equal(manifest.site.title, "Test Blog");
   assert.equal(manifest.posts[0].url, "/2026/01/02/example.html");
   assert.match(await readFile(path.join(temp, "dist/2026/01/02/example.html"), "utf8"), /assets\/app\.js/);
