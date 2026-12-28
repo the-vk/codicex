@@ -11,6 +11,29 @@ import { tsImport } from "tsx/esm/api";
 const exec = promisify(execFile);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
+test("publishing ignores an output directory inside the source", async t => {
+  const temp = await mkdtemp(path.join(os.tmpdir(), "codicex-test-"));
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  const source = path.join(temp, "blog");
+  await cp(path.join(root, "tests/test-data"), source, { recursive: true });
+  const output = path.join(source, "generated");
+  await mkdir(path.join(output, "nested"), { recursive: true });
+  await writeFile(path.join(output, "nested", "stale.md"), "Stale output");
+  await mkdir(path.join(source, "generated-sibling"));
+  await writeFile(path.join(source, "generated-sibling", "keep.md"), "Keep this page");
+  const sourceLink = path.join(temp, "source-link");
+  await symlink(source, sourceLink, "dir");
+
+  const { publish } = await tsImport("../src/publisher.ts", import.meta.url);
+  for (let i = 0; i < 2; i++) {
+    await publish(sourceLink, output);
+    const manifest = JSON.parse(await readFile(path.join(output, "manifest.json"), "utf8"));
+    assert.ok(manifest.pages.some(page => page.source === "content/generated-sibling/keep.md"));
+    assert.ok(manifest.pages.every(page => !page.source.startsWith("content/generated/")));
+    assert.equal(manifest.pages.length, 6);
+  }
+});
+
 test("the executable shows usage and publishes a source directory", async t => {
   const temp = await mkdtemp(path.join(os.tmpdir(), "codicex-test-"));
   t.after(() => rm(temp, { recursive: true, force: true }));

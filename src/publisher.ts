@@ -9,15 +9,30 @@ import type { Document, Manifest } from "./types";
 const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const markdown = /\.(md|markdown)$/i;
 
-async function files(dir: string): Promise<string[]> {
-  const result: string[] = [];
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    if (entry.name.startsWith(".") || entry.name === "node_modules" || entry.name === "_site" || entry.name === "vendor") continue;
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) result.push(...await files(full));
-    else if (entry.isFile() && markdown.test(entry.name)) result.push(full);
+async function files(dir: string, ignoreDirs: string[]): Promise<string[]> {
+  const ignored = await Promise.all(ignoreDirs.map(async directory => {
+    const absolute = path.resolve(directory);
+    return realpath(absolute).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return absolute;
+      throw error;
+    });
+  }));
+  async function walk(current: string): Promise<string[]> {
+    const resolved = await realpath(current);
+    if (ignored.some(directory => {
+      const relative = path.relative(directory, resolved);
+      return !relative || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
+    })) return [];
+    const result: string[] = [];
+    for (const entry of await readdir(current, { withFileTypes: true })) {
+      if (entry.name.startsWith(".") || entry.name === "node_modules" || entry.name === "_site" || entry.name === "vendor") continue;
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) result.push(...await walk(full));
+      else if (entry.isFile() && markdown.test(entry.name)) result.push(full);
+    }
+    return result.sort();
   }
-  return result.sort();
+  return walk(dir);
 }
 
 function words(value: unknown): string[] {
@@ -50,7 +65,7 @@ export async function publish(sourceDirectory: string, output: string) {
   const nav = parseYaml(await readFile(path.join(source, "_data/navigation.yml"), "utf8")) ?? {};
   const posts: Document[] = [];
   const pages: Document[] = [];
-  const allFiles = await files(source);
+  const allFiles = await files(source, [output]);
   const home = matter(await readFile(path.join(source, "index.html"), "utf8"));
   pages.push({
     title: String(home.data.title ?? config.title ?? "Home"), url: "/", source: "content/index.html",
